@@ -1234,6 +1234,11 @@ static int hatch_ell_add(double cx, double cy, double ex, double ey, double rati
   int n = 0;
   if (!is_fin(cx) || !is_fin(cy) || !is_fin(ex) || !is_fin(ey))
     return 0;
+  /* Degenerate elliptical edge: some files store the major-axis endpoint as
+     (0,0). Without this guard the edge becomes an ellipse tens of thousands
+     of units across and the hatch fill covers half the drawing. */
+  if (fabs(ex) < 1e-9 && fabs(ey) < 1e-9)
+    return 0;
   if (!(ratio > 0))
     ratio = 1.0;
   double sweep = a1 - a0;
@@ -1294,7 +1299,10 @@ static void hatch_path_segs(MBlock *b, Dwg_HATCH_Path *path, COLORREF color,
     }
     case 3: { /* elliptical arc */
       double cxx = s->center.x, cyy = s->center.y;
-      double ex = s->endpoint.x - cxx, ey = s->endpoint.y - cyy;
+      /* DWG stores the major-axis endpoint relative to the centre (like
+         ELLIPSE's sm_axis); subtracting the centre again produced a giant
+         ellipse and a hatch fill covering half the drawing. */
+      double ex = s->endpoint.x, ey = s->endpoint.y;
       MPt p1 = hatch_ell_pt(cxx, cyy, ex, ey, s->minor_major_ratio, 1.0,
                             s->start_angle);
       MPt p2 = hatch_ell_pt(cxx, cyy, ex, ey, s->minor_major_ratio, -1.0,
@@ -1403,7 +1411,7 @@ static MPt *hatch_loop_pts(Dwg_HATCH_Path *path, int *out_n)
         if (m > 0 && n > 0) { last = pt[n - 1]; have = 1; }
       } else if (s->curve_type == 3) { /* эллиптическая дуга */
         double cxx = s->center.x, cyy = s->center.y;
-        double ex = s->endpoint.x - cxx, ey = s->endpoint.y - cyy;
+        double ex = s->endpoint.x, ey = s->endpoint.y;
         MPt p1 = hatch_ell_pt(cxx, cyy, ex, ey, s->minor_major_ratio, 1.0,
                               s->start_angle);
         MPt p2 = hatch_ell_pt(cxx, cyy, ex, ey, s->minor_major_ratio, -1.0,
