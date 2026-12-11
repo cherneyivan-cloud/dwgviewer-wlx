@@ -55,10 +55,25 @@ copy /Y "%LR%\bin\libredwg-0.dll" "%DIST%\" >nul
 copy /Y "%ROOT%\README.md" "%DIST%\" >nul
 copy /Y "%ROOT%\LICENSE" "%DIST%\" >nul
 
+rem --- optional acadrust backend (faster first open) --------------------------
+if exist "%ROOT%\rust\dwgrs\Cargo.toml" (
+  where cargo >nul 2>nul
+  if not errorlevel 1 (
+    echo [7/6] dwgrs.dll ^(acadrust backend^)
+    pushd "%ROOT%\rust\dwgrs"
+    cargo build --release || (popd & goto :err)
+    popd
+    copy /Y "%ROOT%\rust\dwgrs\target\release\dwgrs.dll" "%DIST%\" >nul
+  ) else (
+    echo [7/6] cargo not found - building without the acadrust backend
+  )
+)
+
 echo.
 echo === OK ===
 echo Plugin : %DIST%\dwgviewer.wlx
 echo Runtime: %DIST%\libredwg-0.dll
+if exist "%DIST%\dwgrs.dll" echo Plugin : %DIST%\dwgrs.dll (acadrust backend)
 echo.
 echo Install: build\install.ps1  (copies into Total Commander and registers)
 goto :eof

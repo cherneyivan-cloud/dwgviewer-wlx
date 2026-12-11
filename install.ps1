@@ -39,6 +39,7 @@ $plugin_dll    = 'dwgviewer.wlx'
 # both names must always contain the same build.
 $plugin_dll64  = 'dwgviewer.wlx64'
 $runtime_dll   = 'libredwg-0.dll'
+$rs_dll        = 'dwgrs.dll'
 $ini_section   = 'ListerPlugins'
 $ini_section64 = 'ListerPlugins64'
 $reg_key       = 'HKCU:\Software\Ghisler\Total Commander'
@@ -307,7 +308,7 @@ function Get-SourceFile([string]$name) {
 
 function Expand-FromZip([string]$zipPath, [string]$destDir) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $wanted = @($plugin_dll, $runtime_dll)
+    $wanted = @($plugin_dll, $runtime_dll, $rs_dll)
     $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
     try {
         foreach ($entry in $archive.Entries) {
@@ -471,6 +472,7 @@ if ($Update) {
 $zip    = Get-SourceFile 'DwgViewer-win64.zip'
 $srcDll = Get-SourceFile $plugin_dll
 $srcRt  = Get-SourceFile $runtime_dll
+$srcRs  = Get-SourceFile $rs_dll
 
 if (-not $srcDll -and -not $zip) {
     Write-Err "$plugin_dll was not found next to install.ps1 (or in the dist subfolder)."
@@ -489,6 +491,10 @@ try {
     } elseif ($zip) {
         Expand-FromZip $zip $plugin_dir
         Write-Ok "Extracted $plugin_dll and $runtime_dll from DwgViewer-win64.zip"
+    }
+    if ($srcRs) {
+        Copy-Item -LiteralPath $srcRs -Destination (Join-Path $plugin_dir $rs_dll) -Force
+        Write-Ok "Copied $rs_dll (acadrust backend)"
     }
 } catch {
     Write-Err "Could not copy the files: $($_.Exception.Message)"

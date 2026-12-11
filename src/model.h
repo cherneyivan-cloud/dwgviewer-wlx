@@ -99,6 +99,10 @@ int model_cache_save(DwgModel *m, const wchar_t *path);
 /* Enable/disable the on-disk cache (default: enabled). */
 void model_set_disk_cache_enabled(int on);
 
+/* Backend selection for parsing: 0 = auto (acadrust/dwgrs.dll when present,
+   LibreDWG as fallback), 1 = always LibreDWG. */
+void model_set_engine(int libredwg_only);
+
 /* Enable/disable the shared-model cache (default: enabled). Disabling it
    keeps memory low on machines that only view each file once. */
 void model_set_cache_enabled(int on);

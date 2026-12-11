@@ -2185,6 +2185,13 @@ static DwgModel *cache_hit(const wchar_t *path, ULONGLONG size,
 #define DC_MAX_TEXT 1000000u
 
 static int g_disk_cache_enabled = 1;
+/* 0 = auto (try dwgrs.dll first, then LibreDWG), 1 = LibreDWG only */
+static int g_engine = 0;
+
+void model_set_engine(int libredwg_only)
+{
+  g_engine = libredwg_only ? 1 : 0;
+}
 static CRITICAL_SECTION g_disk_cs;
 static LONG g_disk_cs_state = 0;
 
@@ -2703,6 +2710,30 @@ DwgModel *model_acquire_ex(const wchar_t *path, wchar_t *errbuf, int errlen,
       if (source)
         *source = 2;
       return dm;
+    }
+
+    /* Still nothing: let the optional acadrust backend (dwgrs.dll) build
+       the cache. It reads the file several times faster than LibreDWG; on
+       any failure we simply fall through to the normal parse. */
+    if (g_engine == 0) {
+      wchar_t dir[MAX_PATH], name[64], full[MAX_PATH];
+      if (cache_dir(dir, MAX_PATH)) {
+        char rerr[256];
+        cache_name(path, name, 64);
+        _snwprintf(full, MAX_PATH, L"%ls\\%ls", dir, name);
+        if (dwgrs_build_cache(path, full, rerr, (int)sizeof(rerr))) {
+          dm = cache_load(path, size, mtime);
+          if (dm) {
+            DwgModel *old = cache_install(dm, path, size, mtime);
+            LeaveCriticalSection(&g_load_cs);
+            if (old)
+              model_free(old);
+            if (source)
+              *source = 2;
+            return dm;
+          }
+        }
+      }
     }
   }
 

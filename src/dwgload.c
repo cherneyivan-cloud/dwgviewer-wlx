@@ -173,3 +173,41 @@ dwg_utf8text(void *entity, const char *name, const char *field, char **textp,
     return 0;
   return p_utf8text(entity, name, field, textp, isnew, NULL) ? 1 : 0;
 }
+/* ------------------------------------------------------------------ */
+/* optional acadrust backend (dwgrs.dll)                               */
+
+typedef int (*fn_rs_cache)(const wchar_t *, const wchar_t *, char *, int);
+
+static fn_rs_cache p_rs_cache;
+static int g_rs_state; /* 0 = not tried, 1 = ready, -1 = absent */
+
+int
+dwgrs_build_cache(const wchar_t *src, const wchar_t *dst, char *err,
+                  int errlen)
+{
+  if (err && errlen > 0)
+    err[0] = 0;
+  if (g_rs_state == 0) {
+    HMODULE lib = NULL;
+    wchar_t path[MAX_PATH];
+    g_rs_state = -1;
+    if (dwg_module) {
+      GetModuleFileNameW(dwg_module, path, MAX_PATH);
+      wchar_t *slash = wcsrchr(path, L'\\');
+      if (slash)
+        *(slash + 1) = 0;
+      wcscat(path, L"dwgrs.dll");
+      lib = LoadLibraryW(path);
+    }
+    if (!lib)
+      lib = LoadLibraryW(L"dwgrs.dll");
+    if (lib) {
+      p_rs_cache = (fn_rs_cache)GetProcAddress(lib, "dwg_rs_build_cache");
+      if (p_rs_cache)
+        g_rs_state = 1;
+    }
+  }
+  if (g_rs_state != 1 || !p_rs_cache || !src || !dst)
+    return 0;
+  return p_rs_cache(src, dst, err, errlen) == 0;
+}

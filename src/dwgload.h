@@ -32,6 +32,12 @@ Dwg_Object_Ref *dwg_paper_space_ref(Dwg_Data *restrict dwg);
 /* non-NULL error text if the runtime library could not be loaded */
 const wchar_t *dwg_lib_error(void);
 
+/* Optional acadrust-based reader (dwgrs.dll next to the plugin). Builds the
+   plugin's cache file for `src` at `dst`. Returns 1 on success, 0 when the
+   DLL is absent or failed (err receives a short message). */
+int dwgrs_build_cache(const wchar_t *src, const wchar_t *dst, char *err,
+                      int errlen);
+
 /* Получить текстовое поле сущности в UTF-8 через динамический API
    LibreDWG (корректно работает с UCS-2/UTF-16 строками и пробелами).
    Возвращает 1 при успехе; *isnew=1 означает, что *textp нужно free(). */

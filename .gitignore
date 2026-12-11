@@ -34,3 +34,6 @@ _*
 Thumbs.db*.zip
 *.7z
 *.rar
+
+# ---------- Rust backend ----------
+rust/*/target/

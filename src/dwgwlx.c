@@ -727,6 +727,11 @@ static ViewCtx *create_view(const WCHAR *file, HWND parent, int showflags,
       GetPrivateProfileIntW(L"Options", L"CacheModel", 1, ini) != 0);
   model_set_disk_cache_enabled(
       GetPrivateProfileIntW(L"Options", L"DiskCache", 1, ini) != 0);
+  {
+    wchar_t eng[32];
+    GetPrivateProfileStringW(L"Options", L"Engine", L"auto", eng, 32, ini);
+    model_set_engine(lstrcmpiW(eng, L"libredwg") == 0);
+  }
   draw_set_text_min_px(
       (double)GetPrivateProfileIntW(L"Options", L"TextMinPx", 4, ini));
   {
