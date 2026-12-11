@@ -132,13 +132,26 @@ static COLORREF color_from_rgb(DWORD rgb)
   return RGB(r, g, b);
 }
 
+/* A Dwg_Color with method TRUECOLOR may actually carry a packed ACI index in
+   its low byte: R2004+ drawings store index colours as 0xC3000000 | index
+   (layers and entities alike, seen from AutoCAD/nanoCAD). Values 1..255 are
+   therefore palette indices, larger values are real 24-bit colours. */
+static COLORREF cmc_rgb_color(DWORD rgb)
+{
+  DWORD v = rgb & 0xFFFFFF;
+  if (v >= 1 && v <= 255)
+    return aci_color((int)v);
+  return color_from_rgb(rgb);
+}
+
 /* COLORREF из Dwg_Color с запасным значением (для ByBlock/ByLayer). */
 static COLORREF cmc_color(Dwg_Color *c, COLORREF fallback)
 {
   if (!c)
     return fallback;
-  if (c->method == DWG_COLOR_METHOD_TRUECOLOR && c->rgb)
-    return color_from_rgb(c->rgb);
+  DWORD v = c->rgb & 0xFFFFFF;
+  if (c->method == DWG_COLOR_METHOD_TRUECOLOR && c->rgb && v != 0x100)
+    return cmc_rgb_color(c->rgb);
   if (c->index >= 1 && c->index <= 255)
     return aci_color(c->index);
   return fallback;
@@ -155,8 +168,9 @@ static COLORREF layer_color(Dwg_Data *dwg, Dwg_Object_Ref *lref)
   if (!lyr)
     return RGB(255, 255, 255);
   Dwg_Color *c = &lyr->color;
-  if (c->method == DWG_COLOR_METHOD_TRUECOLOR && c->rgb)
-    return color_from_rgb(c->rgb);
+  DWORD v = c->rgb & 0xFFFFFF;
+  if (c->method == DWG_COLOR_METHOD_TRUECOLOR && c->rgb && v != 0x100)
+    return cmc_rgb_color(c->rgb);
   if (c->index >= 1 && c->index <= 255)
     return aci_color(c->index);
   if (c->index == 0) /* bylayer layer color = white-ish */
@@ -183,9 +197,12 @@ static int layer_is_off(Dwg_Data *dwg, Dwg_Object_Ref *lref)
 static COLORREF ent_color(Dwg_Data *dwg, Dwg_Object_Entity *ent)
 {
   Dwg_Color *c = &ent->color;
-  if (c->method == DWG_COLOR_METHOD_TRUECOLOR && c->rgb)
-    return color_from_rgb(c->rgb);
-  if (c->index == 256 || c->method == DWG_COLOR_METHOD_BYLAYER)
+  DWORD v = c->rgb & 0xFFFFFF;
+  /* method 0xC3 with value 0x100 is LibreDWG's way of saying ByLayer */
+  if (c->method == DWG_COLOR_METHOD_TRUECOLOR && c->rgb && v != 0x100)
+    return cmc_rgb_color(c->rgb);
+  if (c->index == 256 || c->method == DWG_COLOR_METHOD_BYLAYER ||
+      (c->method == DWG_COLOR_METHOD_TRUECOLOR && v == 0x100))
     return layer_color(dwg, ent->layer);
   if (c->index == 0 || c->method == DWG_COLOR_METHOD_BYBLOCK) {
     /* ByBlock: typically white */
@@ -1754,7 +1771,7 @@ static void build_canvas(BuildCtx *ctx, Dwg_Object *base, int is_block)
 /* ------------------------------------------------------------------ */
 /* extents                                                             */
 
-#define EXT_LIMIT 1e12
+#define EXT_LIMIT 1e9
 
 static void ext_include(XForm *xf, double x, double y, DwgModel *m)
 {

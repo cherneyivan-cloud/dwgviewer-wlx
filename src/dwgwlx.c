@@ -646,7 +646,7 @@ static void log_append(const wchar_t *line)
     return;
   }
   /* translate wide to UTF-8 and append */
-  char buf[1200];
+  char buf[4096];
   int n = WideCharToMultiByte(CP_UTF8, 0, line, -1, buf, sizeof(buf), NULL, NULL);
   if (n > 1) {
     fwrite(buf, 1, (size_t)n - 1, f);
@@ -792,18 +792,23 @@ static ViewCtx *create_view(const WCHAR *file, HWND parent, int showflags,
 
 static void log_open_result(ViewCtx *v, wchar_t *return_log, int rl_len)
 {
-  wchar_t line[620];
+  wchar_t line[1400];
   DWORD el = v->load_start ? (GetTickCount() - v->load_start) : 0;
   if (v->model) {
     const wchar_t *src = v->load_source == 1 ? L"mem"
                          : v->load_source == 2 ? L"disk"
                                                : L"dwg";
-    _snwprintf(line, 620,
-               L"OPEN %ls -> OK (v=%hs, objects=%u, texts=%lu, %ls, %lu ms)",
+    unsigned long prims = 0;
+    for (int i = 0; i < v->model->n_blocks; i++)
+      prims += (unsigned long)v->model->blocks[i].n_prims;
+    _snwprintf(line, 1400,
+               L"OPEN %ls -> OK (v=%hs, objects=%u, texts=%lu, blk=%d, prims=%lu, ext=[%.2f..%.2f]x[%.2f..%.2f], %ls, %lu ms)",
                v->file, v->model->version, v->model->obj_count,
-               v->model->n_texts, src, (unsigned long)el);
+               v->model->n_texts, v->model->render_block, prims,
+               v->model->xmin, v->model->xmax, v->model->ymin,
+               v->model->ymax, src, (unsigned long)el);
   } else {
-    _snwprintf(line, 620, L"OPEN %ls -> FAIL: %ls", v->file,
+    _snwprintf(line, 1400, L"OPEN %ls -> FAIL: %ls", v->file,
                v->load_err[0] ? v->load_err : L"неизвестная ошибка");
   }
   log_append(line);

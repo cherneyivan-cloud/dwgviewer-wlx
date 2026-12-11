@@ -591,13 +591,23 @@ static void draw_block_rec(HDC hdc, DwgModel *m, int bi, const XForm *parent,
                            const DrawOpts *o, int depth, int cw, int ch,
                            int draw_text, PenEnt *pc, TextFontEnt *fc,
                            HPEN *cur_pen, HBRUSH *cur_brush,
-                           StrokeBatch *bat);
+                           StrokeBatch *bat, int pass);
 
 static void draw_prim(HDC hdc, KPrim *p, const XForm *xf, const DrawOpts *o,
                       int cw, int ch, int draw_text, PenEnt *pc,
                       TextFontEnt *fc, HPEN *cur_pen, HBRUSH *cur_brush,
-                      StrokeBatch *bat)
+                      StrokeBatch *bat, int pass)
 {
+  /* Two passes: pass 0 draws filled polygons, pass 1 draws strokes, points
+     and text. This makes the result independent of the order in which the
+     source data supplies entities (hatches behind lines, as in CAD). */
+  if (pass == 0) {
+    if (!p->fill)
+      return;
+  } else if (p->fill) {
+    return;
+  }
+
   if (p->kind == KP_TEXT) {
     DINC(d_texts);
     batch_flush(hdc, bat);
@@ -719,14 +729,14 @@ static void draw_block_rec(HDC hdc, DwgModel *m, int bi, const XForm *parent,
                            const DrawOpts *o, int depth, int cw, int ch,
                            int draw_text, PenEnt *pc, TextFontEnt *fc,
                            HPEN *cur_pen, HBRUSH *cur_brush,
-                           StrokeBatch *bat)
+                           StrokeBatch *bat, int pass)
 {
   if (bi < 0 || bi >= m->n_blocks || depth > 48)
     return;
   MBlock *b = &m->blocks[bi];
   for (int i = 0; i < b->n_prims; i++)
     draw_prim(hdc, &b->prims[i], parent, o, cw, ch, draw_text, pc, fc,
-              cur_pen, cur_brush, bat);
+              cur_pen, cur_brush, bat, pass);
   for (int i = 0; i < b->n_inserts; i++) {
     MInsert *ir = &b->inserts[i];
     if (ir->target < 0)
@@ -740,7 +750,7 @@ static void draw_block_rec(HDC hdc, DwgModel *m, int bi, const XForm *parent,
     xf_translate(&t, ir->pos.x, ir->pos.y);
     xf_mul(&t, parent);                        /* t = parent ∘ (T∘R∘S) */
     draw_block_rec(hdc, m, ir->target, &t, o, depth + 1, cw, ch, draw_text,
-                   pc, fc, cur_pen, cur_brush, bat);
+                   pc, fc, cur_pen, cur_brush, bat, pass);
   }
 }
 
@@ -794,8 +804,13 @@ int draw_model(HDC hdc, DwgModel *m, const XForm *view, int cw, int ch,
   HBRUSH cur_brush = NULL;
   StrokeBatch bat;
   memset(&bat, 0, sizeof(bat));
+  /* pass 0: filled polygons (hatches/solids) behind everything,
+     pass 1: strokes, points and text on top */
   draw_block_rec(hdc, m, m->render_block, view, o, 0, cw, ch, draw_text,
-                 pens, fonts, &cur_pen, &cur_brush, &bat);
+                 pens, fonts, &cur_pen, &cur_brush, &bat, 0);
+  batch_flush(hdc, &bat);
+  draw_block_rec(hdc, m, m->render_block, view, o, 0, cw, ch, draw_text,
+                 pens, fonts, &cur_pen, &cur_brush, &bat, 1);
   batch_flush(hdc, &bat);
   draw_extent_frame(hdc, m, view, cw, ch, o->bg_white);
   RestoreDC(hdc, saved);
