@@ -44,10 +44,6 @@ jobs:
         run: build.bat
         shell: cmd
 
-      - name: Build acadrust backend (dwgrs.dll)
-        run: cargo build --release --manifest-path rust\dwgrs\Cargo.toml --locked
-        shell: cmd
-
       - name: Package binaries
         run: |
           cd dist

@@ -61,7 +61,7 @@ if exist "%ROOT%\rust\dwgrs\Cargo.toml" (
   if not errorlevel 1 (
     echo [7/6] dwgrs.dll ^(acadrust backend^)
     pushd "%ROOT%\rust\dwgrs"
-    cargo build --release || (popd & goto :err)
+    cargo build --release --locked || (popd & goto :err)
     popd
     copy /Y "%ROOT%\rust\dwgrs\target\release\dwgrs.dll" "%DIST%\" >nul
   ) else (
