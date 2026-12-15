@@ -1870,6 +1870,27 @@ static void pick_render_block(DwgModel *m, int ms_idx, int ps_idx)
   m->render_block = pick;
 }
 
+/* Prefix a path with \\?\ so Windows APIs accept paths longer than MAX_PATH
+   (the paths inside project archives often exceed 260 characters). */
+static void path_long(const wchar_t *in, wchar_t *out, int cch)
+{
+  if (!in || !out || cch < 8)
+    return;
+  if (wcsncmp(in, L"\\\\?\\", 4) == 0) {
+    wcsncpy(out, in, (size_t)cch - 1);
+    out[cch - 1] = 0;
+    return;
+  }
+  if (in[0] == L'\\' && in[1] == L'\\')
+    _snwprintf(out, (size_t)cch, L"\\\\?\\UNC\\%ls", in + 2);
+  else if (wcslen(in) + 5 < (size_t)cch)
+    _snwprintf(out, (size_t)cch, L"\\\\?\\%ls", in);
+  else {
+    wcsncpy(out, in, (size_t)cch - 1);
+    out[cch - 1] = 0;
+  }
+}
+
 static int read_dwg(const wchar_t *path, Dwg_Data *dwg)
 {
   int err = DWG_ERR_CRITICAL;
@@ -1882,6 +1903,19 @@ static int read_dwg(const wchar_t *path, Dwg_Data *dwg)
     if (err < DWG_ERR_CRITICAL)
       return err;
   }
+  /* Retry with the extended-length prefix (paths longer than MAX_PATH). */
+  wchar_t wlong[2048];
+  path_long(path, wlong, 2048);
+  if (wcscmp(wlong, path) != 0) {
+    char ansi2[4096];
+    if (WideCharToMultiByte(CP_ACP, 0, wlong, -1, ansi2, sizeof(ansi2), NULL,
+                            NULL) > 0) {
+      memset(dwg, 0, sizeof(*dwg));
+      err = dwg_read_file(ansi2, dwg);
+      if (err < DWG_ERR_CRITICAL)
+        return err;
+    }
+  }
   /* fallback: copy to a temporary ASCII path */
   wchar_t tmpdir[MAX_PATH];
   wchar_t tmpfile[MAX_PATH];
@@ -1890,7 +1924,7 @@ static int read_dwg(const wchar_t *path, Dwg_Data *dwg)
   _snwprintf(tmpfile, MAX_PATH, L"%sdwgviewer_%lu_%lu.dwg", tmpdir,
              (unsigned long)GetCurrentProcessId(),
              (unsigned long)GetTickCount());
-  FILE *src = _wfopen(path, L"rb");
+  FILE *src = _wfopen(wlong, L"rb");
   if (!src)
     return err;
   FILE *dst = _wfopen(tmpfile, L"wb");
@@ -2114,7 +2148,7 @@ static CRITICAL_SECTION g_cache_cs;
 static CRITICAL_SECTION g_load_cs;
 static LONG g_cache_init = 0;
 static DwgModel *g_cache_model;
-static wchar_t g_cache_path[MAX_PATH];
+static wchar_t g_cache_path[2048];
 static ULONGLONG g_cache_size;
 static ULONGLONG g_cache_mtime;
 static int g_cache_enabled = 1;
@@ -2141,7 +2175,9 @@ static int file_stamp(const wchar_t *path, ULONGLONG *size,
                       ULONGLONG *mtime)
 {
   WIN32_FILE_ATTRIBUTE_DATA fad;
-  if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad))
+  wchar_t wl[2048];
+  path_long(path, wl, 2048);
+  if (!GetFileAttributesExW(wl, GetFileExInfoStandard, &fad))
     return 0;
   *size = ((ULONGLONG)fad.nFileSizeHigh << 32) | fad.nFileSizeLow;
   *mtime = ((ULONGLONG)fad.ftLastWriteTime.dwHighDateTime << 32) |
@@ -2472,8 +2508,8 @@ static DwgModel *cache_load(const wchar_t *path, ULONGLONG size,
     ok = 0;
   if (ok && (!ru64(f, &fmt) || fmt != mtime))
     ok = 0;
-  wchar_t spath[MAX_PATH];
-  if (ok && (!ru32(f, &plen) || plen == 0 || plen >= MAX_PATH))
+  wchar_t spath[2048];
+  if (ok && (!ru32(f, &plen) || plen == 0 || plen >= 2048))
     ok = 0;
   if (ok) {
     if (fread(spath, sizeof(wchar_t), plen, f) != plen)
@@ -2594,7 +2630,7 @@ int model_cache_save(DwgModel *m, const wchar_t *path)
 
   static char iobuf[256 * 1024];
   unsigned int plen = (unsigned int)wcslen(path);
-  if (plen == 0 || plen >= MAX_PATH)
+  if (plen == 0 || plen >= 2048)
     return 0;
 
   disk_lock();
@@ -2642,7 +2678,7 @@ static DwgModel *cache_install(DwgModel *m, const wchar_t *path,
   }
   g_cache_model = m;
   m->refs = 2; /* one for the cache, one for the caller */
-  lstrcpynW(g_cache_path, path, MAX_PATH);
+  lstrcpynW(g_cache_path, path, 2048);
   g_cache_size = size;
   g_cache_mtime = mtime;
   LeaveCriticalSection(&g_cache_cs);
@@ -2721,6 +2757,7 @@ DwgModel *model_acquire_ex(const wchar_t *path, wchar_t *errbuf, int errlen,
         char rerr[256];
         cache_name(path, name, 64);
         _snwprintf(full, MAX_PATH, L"%ls\\%ls", dir, name);
+        rerr[0] = 0;
         if (dwgrs_build_cache(path, full, rerr, (int)sizeof(rerr))) {
           dm = cache_load(path, size, mtime);
           if (dm) {
@@ -2732,6 +2769,17 @@ DwgModel *model_acquire_ex(const wchar_t *path, wchar_t *errbuf, int errlen,
               *source = 2;
             return dm;
           }
+          {
+            char lbuf[400];
+            snprintf(lbuf, sizeof(lbuf),
+                     "[dwgrs] cache built but rejected, using libredwg");
+            model_perf_log(lbuf);
+          }
+        } else {
+          char lbuf[400];
+          snprintf(lbuf, sizeof(lbuf), "[dwgrs] failed: %.340s -> libredwg",
+                   rerr[0] ? rerr : "unknown");
+          model_perf_log(lbuf);
         }
       }
     }

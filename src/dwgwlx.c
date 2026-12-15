@@ -62,7 +62,7 @@ static void perf_log_callback(const char *msg)
 
 typedef struct {
   HWND hWnd;
-  WCHAR file[MAX_PATH];
+  WCHAR file[2048];
   DwgModel *model;
   int bg_white;
 
@@ -705,7 +705,7 @@ static ViewCtx *create_view(const WCHAR *file, HWND parent, int showflags,
   ViewCtx *v = (ViewCtx *)calloc(1, sizeof(ViewCtx));
   if (!v)
     return NULL;
-  wcsncpy(v->file, file, MAX_PATH - 1);
+  wcsncpy(v->file, file, 2047);
   v->bg_white = 0;
   v->refs = 1;
 

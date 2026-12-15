@@ -42,9 +42,26 @@ fn write_error(err: *mut u8, errlen: c_int, msg: &str) {
     }
 }
 
+/// Strict read first; if acadrust rejects the file, retry in failsafe mode
+/// (it skips broken records instead of failing the whole drawing).
+fn read_document(path: &str) -> Result<acadrust::CadDocument, String> {
+    match acadrust::DwgReader::from_file(path).and_then(|mut r| r.read()) {
+        Ok(doc) => Ok(doc),
+        Err(first) => {
+            let opts = acadrust::DwgReadOptions {
+                failsafe: true,
+                ..Default::default()
+            };
+            acadrust::DwgReader::from_file_with_options(path, opts)
+                .and_then(|mut r| r.read())
+                .map_err(|e| format!("strict: {first:?}; failsafe: {e:?}"))
+        }
+    }
+}
+
 fn build_cache(src: &str, dst: &str) -> Result<(), String> {
-    let mut reader = acadrust::DwgReader::from_file(src).map_err(|e| format!("{e:?}"))?;
-    let doc = reader.read().map_err(|e| format!("{e:?}"))?;
+    let open_path = cache::verbatim(src);
+    let doc = read_document(&open_path)?;
     let version = format!("{:?}", doc.version);
     let model = build::build(&doc, &version);
     cache::write_cache(&model, src, Some(dst)).map_err(|e| format!("{e:?}"))?;

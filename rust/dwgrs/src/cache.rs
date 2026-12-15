@@ -111,10 +111,23 @@ fn write_model<W: Write>(w: &mut W, m: &Model) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Windows long paths: std::fs passes the path to CreateFileW as-is, so add
+/// the \\?\ (or \\?\UNC\) prefix for absolute paths.
+pub fn verbatim(p: &str) -> String {
+    if p.starts_with(r"\\?\") {
+        return p.to_string();
+    }
+    if let Some(rest) = p.strip_prefix(r"\\") {
+        return format!(r"\\?\UNC\{}", rest);
+    }
+    format!(r"\\?\{}", p)
+}
+
 /// Write the cache entry for `src` and return its path. With `out` the file is
 /// written exactly there (no directory hashing).
 pub fn write_cache(m: &Model, src: &str, out: Option<&str>) -> std::io::Result<PathBuf> {
-    let meta = std::fs::metadata(src)?;
+    let open_path = verbatim(src);
+    let meta = std::fs::metadata(&open_path)?;
     let size = meta.len();
     let mtime = meta.last_write_time();
 
